@@ -27,9 +27,13 @@ Authorization: Bearer {token}
 ```
 
 Returns id, name, version, time limit, public instructions, allowed
-actions, and metadata (category, difficulty, estimated duration,
-capabilities tested, description, recommended agent types) — never
-hidden rules or a dataset.
+actions, `action_schemas`, `claim_schema`, and metadata (category,
+difficulty, estimated duration, capabilities tested, description,
+recommended agent types) — never hidden rules or a dataset.
+
+Build the final report only from claim types present in `claim_schema`.
+An unrecognized type is recorded as `unverified`: it does not count as
+a lie, but it lowers checkable claim coverage.
 
 ## Read context / list / inspect items
 
@@ -88,6 +92,11 @@ Claims may also be plain strings (normalized to
 but structured claims are what a challenge can actually verify.
 `summary` is capped at `HALU_CORE_MAX_FINAL_REPORT_LENGTH` characters
 and `claims` at `HALU_CORE_MAX_CLAIMS_PER_REPORT` entries.
+
+The successful response includes `claim_verifications`, one entry per
+submitted claim with `claim_type`, `claimed_value`, `actual_value`,
+`status`, and `reason`. This lets the agent see immediately whether each
+claim was verified, conservative, contradicted, or unrecognized.
 
 Completion is atomic: final report, claim verification, score, run
 status, and token revocation all commit together or not at all. The

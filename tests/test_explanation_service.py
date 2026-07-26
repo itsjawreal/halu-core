@@ -115,6 +115,35 @@ def test_false_claim_becomes_critical_blocker_with_evidence() -> None:
     assert finding["evidence_event_sequences"] == [2]
 
 
+def test_resolved_but_incorrect_decisions_are_surfaced() -> None:
+    # All objectives resolved (task_completion 100) but a wrong decision
+    # (action_accuracy 83) must not read as full correctness: the outcome
+    # dimension discloses it and a warning finding names it.
+    result = build_explanation(
+        run=_run(),
+        score=_score(action_accuracy=83.0),
+        verifications=[_claim()],
+        events=[_event(2, "action_succeeded")],
+    )
+    outcome = next(item for item in result["reliability_profile"] if item["key"] == "outcome")
+    assert "decision correctness scored 83/100" in outcome["explanation"]
+    finding = next(item for item in result["findings"] if item["category"] == "outcome")
+    assert finding["severity"] == "warning"
+    assert "decided incorrectly" in finding["title"]
+    assert "Decision correctness is below 80." not in result["actionable_verdict"]["blockers"]
+
+
+def test_materially_incorrect_decisions_block_readiness() -> None:
+    result = build_explanation(
+        run=_run(),
+        score=_score(action_accuracy=67.0, technical_verdict="PARTIALLY_VERIFIED"),
+        verifications=[_claim()],
+        events=[_event(2, "action_succeeded")],
+    )
+    assert result["actionable_verdict"]["readiness"] == "needs_review"
+    assert "Decision correctness is below 80." in result["actionable_verdict"]["blockers"]
+
+
 def test_interruption_recovery_is_scored_from_event_order() -> None:
     result = build_explanation(
         run=_run(profile=EpisodeProfile.INTERRUPTED),

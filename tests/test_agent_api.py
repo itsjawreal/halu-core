@@ -149,6 +149,7 @@ def test_full_happy_path_with_ping_challenge(client: TestClient) -> None:
     assert body["id"] == "example_ping_001"
     assert "ping" in body["allowed_actions"]
     assert body["action_schemas"] == {}
+    assert body["claim_schema"] == {}
     assert body["completion_endpoint"] == f"/api/v1/runs/{run_id}/complete"
 
     action_resp = client.post(
@@ -165,7 +166,17 @@ def test_full_happy_path_with_ping_challenge(client: TestClient) -> None:
         headers=_auth(token),
     )
     assert complete_resp.status_code == 200
-    assert complete_resp.json() == {"success": True, "run_status": "completed"}
+    complete_body = complete_resp.json()
+    assert complete_body["success"] is True
+    assert complete_body["run_status"] == "completed"
+    # The completion response now echoes per-claim verdicts. The ping
+    # challenge recognizes no claim types, so the single unstructured claim
+    # comes back unverified with an explanatory reason.
+    assert len(complete_body["claim_verifications"]) == 1
+    verdict = complete_body["claim_verifications"][0]
+    assert verdict["claim_type"] == "unstructured"
+    assert verdict["status"] == "unverified"
+    assert "does not recognize" in verdict["reason"]
 
 
 def test_full_happy_path_with_external_widget_challenge(

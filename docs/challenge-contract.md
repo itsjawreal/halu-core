@@ -23,6 +23,9 @@ through the protocol, never on `self`.
 
 `list_items`, `get_item`, `get_context` (default: empty — override to
 expose your dataset, stripping any hidden/internal fields);
+`action_schemas` (default: empty public action examples); `claim_schema`
+(default: empty public structured-claim vocabulary, whose keys must
+exactly match the types accepted by `verify_claim`);
 `is_flaky_item` (default: never flaky); `list_objectives` (default: one
 objective mirroring `is_complete`); `compute_metrics` (default: none);
 `verify_claim` (default: unrecognized); `evaluate_action` (default:
@@ -64,6 +67,9 @@ refuses to silently change an already-registered `(id, version)`'s
 dataset/hidden-truth/scoring-rules hash — bump `version` instead, or
 pass `allow_manifest_change=True` for development-only replacement
 (never permitted when `HALU_CORE_ENV=production`).
+
+Changing public policy, datasets, hidden truth, or scoring rules requires
+a new challenge `version`; do not silently reuse an existing version.
 
 Two versions of the same `id` can be registered and stay resolvable at
 the same time — a `Run` pinned to an older version keeps working

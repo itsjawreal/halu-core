@@ -46,3 +46,4 @@ class ChallengeDescriptor(BaseModel):
     capabilities_tested: list[str] = Field(default_factory=list)
     description: str = ""
     recommended_agent_types: list[str] = Field(default_factory=list)
+    claim_schema: dict[str, dict[str, Any]] = Field(default_factory=dict)

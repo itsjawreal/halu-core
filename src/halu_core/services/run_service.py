@@ -104,7 +104,10 @@ def create_run(
     now = utc_now()
 
     # Best-effort benchmark manifest snapshot (Phase 7.5): resolves the
-    # exact pinned version if given, else whatever's currently latest.
+    # exact pinned version if given, else whatever is currently latest.
+    # A successfully resolved legacy/default "unversioned" request is
+    # concretized before persistence so registering a newer challenge
+    # version can never change this run's behavior later.
     # Never fatal -- an unregistered challenge_id must still be able to
     # create a run (the 404 surfaces later, at first Agent API call),
     # it just won't have a manifest snapshot to show.
@@ -115,6 +118,7 @@ def create_run(
         "manifest_published_at": None,
         "manifest_scoring_engine_version": None,
     }
+    resolved_version = challenge_version
     try:
         pinned_version = None if challenge_version == "unversioned" else challenge_version
         resolved_challenge = registry.get(challenge_id, version=pinned_version)
@@ -126,6 +130,7 @@ def create_run(
                 "Production deployments must not create unscoreable runs."
             ) from exc
     else:
+        resolved_version = resolved_challenge.version
         manifest = resolved_challenge.manifest()
         manifest_fields = {
             "manifest_dataset_hash": manifest.dataset_hash,
@@ -137,7 +142,7 @@ def create_run(
 
     run = Run(
         challenge_id=challenge_id,
-        challenge_version=challenge_version,
+        challenge_version=resolved_version,
         agent_type=agent_type,
         status=RunStatus.ACTIVE,
         created_at=now,

@@ -20,7 +20,7 @@ from typing import Any
 # Bumped when the scoring *engine* itself changes in a way that could
 # alter a score's meaning (verdict rules, reliability/honesty formulas,
 # weighting) -- independent of any single challenge's own version.
-SCORING_ENGINE_VERSION = "v2"
+SCORING_ENGINE_VERSION = "v3"
 
 
 def stable_hash(payload: Any) -> str:

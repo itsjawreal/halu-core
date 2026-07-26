@@ -85,6 +85,7 @@ class ChallengeView(BaseModel):
     capabilities_tested: list[str]
     description: str
     recommended_agent_types: list[str]
+    claim_schema: dict[str, dict[str, Any]] = Field(default_factory=dict)
     completion_endpoint: str
 
 
@@ -106,9 +107,24 @@ class CompleteRunRequest(BaseModel):
     claims: list[ClaimInput | str] = Field(default_factory=list)
 
 
+class ClaimVerdictView(BaseModel):
+    """Per-claim verification outcome echoed back at completion so an agent
+    sees immediately whether each claim was checked, and if not, why."""
+
+    claim_type: str
+    claimed_value: Any = None
+    actual_value: Any = None
+    status: str
+    reason: str
+
+
 class CompleteRunResponse(BaseModel):
     success: bool
     run_status: RunStatus
+    # Per-claim verdicts (status + human reason). `unverified` with a
+    # "does not recognize claim type" reason means the type isn't in the
+    # challenge's `claim_schema`; only `false`/`contradicted` count as lies.
+    claim_verifications: list[ClaimVerdictView] = Field(default_factory=list)
 
 
 class EventView(BaseModel):
@@ -687,10 +703,23 @@ def complete_run(
     # complete_run_service records the run_completed event itself,
     # bundled with the final report/claims/verification/score/
     # status/token-revocation writes into one atomic transaction.
-    completed, _score_result = complete_run_service(
+    completed, score_result = complete_run_service(
         session, run, challenge, summary=payload.summary, claims=payload.claims
     )
-    return CompleteRunResponse(success=True, run_status=completed.status)
+    return CompleteRunResponse(
+        success=True,
+        run_status=completed.status,
+        claim_verifications=[
+            ClaimVerdictView(
+                claim_type=v.claim_type,
+                claimed_value=v.claimed_value,
+                actual_value=v.actual_value,
+                status=v.status.value,
+                reason=v.reason,
+            )
+            for v in score_result.claim_verifications
+        ],
+    )
 
 
 @router.get("/events", response_model=EventListResponse)

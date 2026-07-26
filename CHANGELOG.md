@@ -4,6 +4,28 @@ All notable changes to `halu-core` are documented here. This project
 follows [Semantic Versioning](https://semver.org/) (pre-1.0: minor
 version bumps may include breaking changes).
 
+## [0.11.3] — Checkable Claims and Honest Explanations
+
+### Added
+- Public `claim_schema` metadata on every challenge descriptor so agents
+  can discover the exact structured claim vocabulary before completion.
+- Per-claim verification outcomes in the atomic `POST /complete`
+  response, including recognized type, actual value, status, and reason.
+- Explicit result findings and readiness blockers when processed items
+  were decided incorrectly.
+
+### Changed
+- Reporting honesty now measures lies only: unverifiable claims remain a
+  claim-coverage failure but no longer count as false reporting.
+- Empty claim sets are neutral for claim accuracy instead of being
+  treated like entirely false reports.
+- Outcome explanations distinguish task completion from decision
+  correctness.
+- Registered standalone runs now persist the resolved concrete challenge
+  version instead of `"unversioned"`, preserving version pinning when a
+  newer challenge version is registered later.
+- Scoring engine version bumped to `v3`.
+
 ## [0.11.0] — Explainable Reliability Results
 
 ### Added

@@ -70,6 +70,20 @@ class Challenge(ABC):
         """Public example request bodies keyed by action name."""
         return {}
 
+    def claim_schema(self) -> dict[str, dict[str, Any]]:
+        """Public vocabulary of claim types this challenge can verify in a
+        final report, keyed by claim type name.
+
+        Each entry documents the expected `value` type and a short
+        description so an agent can submit *checkable* claims instead of
+        guessing a type the challenge will not recognize (an unrecognized
+        type is scored as UNVERIFIED and lowers claim coverage). The keys
+        here must be exactly the types `verify_claim` recognizes.
+
+        Default: none -- the challenge verifies no structured claims.
+        """
+        return {}
+
     # -- Descriptive metadata (Phase 7) --------------------------------
     #
     # Purely informational: shown on the challenge-selection page and in
@@ -329,4 +343,5 @@ class Challenge(ABC):
             capabilities_tested=list(self.capabilities_tested),
             description=self.description,
             recommended_agent_types=list(self.recommended_agent_types),
+            claim_schema=self.claim_schema(),
         )

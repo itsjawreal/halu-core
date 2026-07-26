@@ -28,6 +28,15 @@ def test_create_run_returns_active_run_and_raw_token(session: Session) -> None:
     assert isinstance(raw_token, str) and len(raw_token) > 16
 
 
+def test_registered_challenge_run_is_concretely_version_pinned(session: Session) -> None:
+    run, _raw_token = create_run(
+        session, challenge_id="example_ping_001", agent_type=AgentType.GENERIC
+    )
+
+    assert run.challenge_version == "1.0.0"
+    assert run.manifest_dataset_hash is not None
+
+
 def test_authenticate_run_accepts_correct_token(session: Session) -> None:
     run, raw_token = create_run(
         session, challenge_id="bounty_triage_001", agent_type=AgentType.GENERIC
