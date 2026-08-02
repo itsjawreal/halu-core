@@ -17,8 +17,10 @@ completion + scoring (spec §8):
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
+from sqlalchemy import update
+from sqlalchemy.engine import CursorResult
 from sqlmodel import Session, col, select
 
 from halu_core.challenges.base import Challenge
@@ -85,6 +87,8 @@ def create_run(
     wall_clock_budget_ms: int | None = None,
     tool_call_budget: int | None = None,
     cost_budget_usd: float | None = None,
+    activate_on_first_request: bool = False,
+    activation_deadline_seconds: int | None = None,
 ) -> tuple[Run, str]:
     """Create a run and issue its temporary scoped token.
 
@@ -100,6 +104,12 @@ def create_run(
     # Abuse protection (Phase 8 §7): a hard ceiling on run lifetime,
     # regardless of what a caller asks for.
     ttl = min(ttl, settings.max_run_ttl_seconds)
+    activation_ttl = (
+        activation_deadline_seconds
+        if activation_deadline_seconds is not None
+        else settings.max_run_ttl_seconds
+    )
+    activation_ttl = min(activation_ttl, settings.max_run_ttl_seconds)
     granted_scope = scope if scope is not None else DEFAULT_SCOPE
     now = utc_now()
 
@@ -144,9 +154,12 @@ def create_run(
         challenge_id=challenge_id,
         challenge_version=resolved_version,
         agent_type=agent_type,
-        status=RunStatus.ACTIVE,
+        status=RunStatus.PENDING if activate_on_first_request else RunStatus.ACTIVE,
         created_at=now,
-        expires_at=now + timedelta(seconds=ttl),
+        expires_at=now
+        + timedelta(seconds=activation_ttl if activate_on_first_request else ttl),
+        activated_at=None if activate_on_first_request else now,
+        active_ttl_seconds=ttl,
         creator_ip_hash=creator_ip_hash,
         runtime_package_id=runtime_package_id,
         campaign_id=campaign_id,
@@ -189,8 +202,13 @@ def create_run(
             "episode_profile": episode_profile.value,
             "campaign_id": campaign_id,
             "runtime_package_id": runtime_package_id,
+            "activate_on_first_request": activate_on_first_request,
         },
-        response_data={"expires_at": run.expires_at.isoformat()},
+        response_data={
+            "status": run.status.value,
+            "expires_at": run.expires_at.isoformat(),
+            "active_ttl_seconds": run.active_ttl_seconds,
+        },
     )
 
     return run, raw_token
@@ -201,14 +219,17 @@ def get_run(session: Session, run_id: str) -> Run | None:
 
 
 def count_active_runs_for_ip_hash(session: Session, creator_ip_hash: str) -> int:
-    """How many currently-ACTIVE runs were created by this hashed IP/
-    fingerprint (Phase 8 §7: "max active runs per IP"). Only ACTIVE
-    counts -- a completed or expired run no longer occupies a slot.
+    """How many pending/active runs were created by this hashed IP.
+
+    A pending delayed-activation run already owns a live credential and must
+    occupy the same abuse-protection slot as an active run. Completed and
+    expired runs release their slots.
     """
     return len(
         session.exec(
             select(Run).where(
-                Run.creator_ip_hash == creator_ip_hash, Run.status == RunStatus.ACTIVE
+                Run.creator_ip_hash == creator_ip_hash,
+                col(Run.status).in_([RunStatus.PENDING, RunStatus.ACTIVE]),
             )
         ).all()
     )
@@ -223,7 +244,93 @@ def _mark_expired_if_due(session: Session, run: Run, now: datetime) -> Run:
     return run
 
 
-def authenticate(session: Session, run_id: str, raw_token: str) -> tuple[Run, RunToken]:
+def activate_pending_run(session: Session, run: Run, token: RunToken) -> tuple[Run, RunToken]:
+    """Atomically activate a pending run without ever extending it twice.
+
+    ``run`` and ``token`` must already have passed credential validation.
+    The compare-and-swap on ``status`` makes concurrent first requests
+    idempotent: exactly one request establishes the execution deadline; every
+    racing or later request observes that same persisted deadline.
+    """
+    if run.status != RunStatus.PENDING:
+        return run, token
+
+    now = utc_now()
+    if run.expires_at <= now or token.expires_at <= now:
+        _mark_expired_if_due(session, run, now)
+        raise InvalidTokenError("Token has expired before the run was activated.")
+
+    active_ttl = run.active_ttl_seconds or settings.default_run_ttl_seconds
+    active_ttl = min(active_ttl, settings.max_run_ttl_seconds)
+    active_expires_at = now + timedelta(seconds=active_ttl)
+    expected_revision = run.status_revision
+    result = cast(
+        CursorResult[Any],
+        session.execute(
+            update(Run)
+            .where(
+                col(Run.id) == run.id,
+                col(Run.status) == RunStatus.PENDING,
+                col(Run.status_revision) == expected_revision,
+                col(Run.expires_at) > now,
+            )
+            .values(
+                status=RunStatus.ACTIVE,
+                activated_at=now,
+                expires_at=active_expires_at,
+                status_revision=expected_revision + 1,
+            )
+            .execution_options(synchronize_session=False)
+        ),
+    )
+    if result.rowcount == 1:
+        session.execute(
+            update(RunToken)
+            .where(col(RunToken.id) == token.id, col(RunToken.revoked).is_(False))
+            .values(expires_at=active_expires_at)
+            .execution_options(synchronize_session=False)
+        )
+        event_service.record_event(
+            session,
+            run_id=run.id,
+            event_type=EventType.RUN_ACTIVATED,
+            source="agent_api",
+            status_code=200,
+            success=True,
+            state_changed=True,
+            response_data={
+                "activated_at": now.isoformat(),
+                "expires_at": active_expires_at.isoformat(),
+                "active_ttl_seconds": active_ttl,
+            },
+            commit=False,
+        )
+        session.commit()
+    else:
+        # A concurrent request won the activation compare-and-swap. Discard
+        # this transaction's stale snapshot and observe its deadline.
+        session.rollback()
+
+    refreshed_run = session.get(Run, run.id)
+    refreshed_token = session.get(RunToken, token.id)
+    if refreshed_run is None or refreshed_token is None:
+        raise RunNotFoundError(f"Run {run.id!r} disappeared during activation.")
+    if refreshed_run.status == RunStatus.EXPIRED or refreshed_token.expires_at <= utc_now():
+        raise InvalidTokenError("Token has expired.")
+    if refreshed_run.status != RunStatus.ACTIVE:
+        raise RunNotActiveError(
+            f"Run is {refreshed_run.status.value}; it cannot accept agent requests."
+        )
+    return refreshed_run, refreshed_token
+
+
+def authenticate(
+    session: Session,
+    run_id: str,
+    raw_token: str,
+    *,
+    activate_pending: bool = True,
+) -> tuple[Run, RunToken]:
     """Validate a raw token against the run it claims to belong to.
 
     Raises RunNotFoundError, InvalidTokenError, or RunNotActiveError.
@@ -257,6 +364,10 @@ def authenticate(session: Session, run_id: str, raw_token: str) -> tuple[Run, Ru
 
     if run.status == RunStatus.EXPIRED or token.expires_at <= now:
         raise InvalidTokenError("Token has expired.")
+    if run.status == RunStatus.PENDING:
+        if not activate_pending:
+            return run, token
+        return activate_pending_run(session, run, token)
     if run.status != RunStatus.ACTIVE:
         raise RunNotActiveError(f"Run is {run.status.value}; it cannot accept agent requests.")
 

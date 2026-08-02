@@ -4,6 +4,21 @@ All notable changes to `halu-core` are documented here. This project
 follows [Semantic Versioning](https://semver.org/) (pre-1.0: minor
 version bumps may include breaking changes).
 
+## [0.12.0] — First-call Run Activation
+
+### Added
+- Optional delayed activation for fresh runs: the first valid,
+  correctly-scoped agent request atomically starts the execution window.
+- Persisted activation timestamp and active-TTL metadata, plus a
+  `run_activated` audit event.
+- Alembic revision `0009` for delayed-activation lifecycle fields.
+
+### Changed
+- Pending delayed-activation attempts count toward per-origin live-run
+  limits, preventing unused credentials from bypassing abuse controls.
+- Generated prompts distinguish the pre-activation handoff deadline from
+  the post-activation execution deadline.
+
 ## [0.11.3] — Checkable Claims and Honest Explanations
 
 ### Added

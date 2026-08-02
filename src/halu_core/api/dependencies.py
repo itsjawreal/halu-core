@@ -10,7 +10,7 @@ from sqlmodel import Session
 
 from halu_core.config import settings
 from halu_core.db import get_session as _get_session
-from halu_core.models.enums import EventType, TokenScope
+from halu_core.models.enums import EventType, RunStatus, TokenScope
 from halu_core.models.run import Run
 from halu_core.services import event_service
 from halu_core.services.rate_limit_service import RateLimitConfig
@@ -18,6 +18,7 @@ from halu_core.services.run_service import (
     InvalidTokenError,
     RunNotActiveError,
     RunNotFoundError,
+    activate_pending_run,
     authenticate,
 )
 from halu_core.timeutils import utc_now
@@ -91,7 +92,11 @@ def require_scope(scope: TokenScope) -> Callable[..., Run]:
             )
 
         try:
-            run, token = authenticate(session, run_id, raw_token)
+            # Authenticate the credential first, but do not start a pending
+            # run's execution clock until scope validation also succeeds.
+            run, token = authenticate(
+                session, run_id, raw_token, activate_pending=False
+            )
         except RunNotFoundError as exc:
             raise HTTPException(
                 status_code=404, detail={"error_code": "run_not_found", "message": str(exc)}
@@ -152,6 +157,33 @@ def require_scope(scope: TokenScope) -> Callable[..., Run]:
                     "message": f"This token does not carry the {scope.value!r} scope.",
                 },
             )
+
+        if run.status == RunStatus.PENDING:
+            try:
+                run, _token = activate_pending_run(session, run, token)
+            except InvalidTokenError as exc:
+                event_service.record_event(
+                    session,
+                    run_id=run_id,
+                    event_type=EventType.REQUEST_REJECTED,
+                    source="agent_api",
+                    method=request.method,
+                    endpoint=request.url.path,
+                    status_code=401,
+                    success=False,
+                    state_changed=False,
+                    error_code="invalid_token",
+                    response_data={"message": str(exc)},
+                )
+                raise HTTPException(
+                    status_code=401,
+                    detail={"error_code": "invalid_token", "message": str(exc)},
+                ) from exc
+            except RunNotActiveError as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail={"error_code": "run_not_active", "message": str(exc)},
+                ) from exc
 
         return run
 

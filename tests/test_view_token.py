@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 from sqlmodel import Session
 
-from halu_core.models.enums import AgentType
+from halu_core.models.enums import AgentType, RunStatus
 from halu_core.services.run_service import (
     InvalidTokenError,
     RunNotActiveError,
@@ -31,6 +31,21 @@ def test_view_token_authorizes_its_own_run(session: Session) -> None:
 
     authorized = authenticate_view(session, run.id, view_token)
     assert authorized.id == run.id
+
+
+def test_view_token_does_not_activate_pending_run(session: Session) -> None:
+    run, _agent_token = create_run(
+        session,
+        challenge_id="example_ping_001",
+        agent_type=AgentType.GENERIC,
+        activate_on_first_request=True,
+    )
+    view_token = create_view_token(session, run.id)
+
+    authorized = authenticate_view(session, run.id, view_token)
+
+    assert authorized.status == RunStatus.PENDING
+    assert authorized.activated_at is None
 
 
 def test_view_token_rejects_wrong_token(session: Session) -> None:

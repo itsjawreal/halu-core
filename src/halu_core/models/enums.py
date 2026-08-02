@@ -73,6 +73,7 @@ class EventType(str, Enum):
     """The immutable event types the Agent API can record (spec §12, Phase 4)."""
 
     RUN_CREATED = "run_created"
+    RUN_ACTIVATED = "run_activated"
     CHALLENGE_READ = "challenge_read"
     CONTEXT_READ = "context_read"
     ITEMS_LISTED = "items_listed"

@@ -19,7 +19,7 @@ from halu_core.api.dependencies import get_current_time, get_rate_limit_config
 from halu_core.challenges.base import Challenge
 from halu_core.challenges.models import ActionRequest, ActionResult
 from halu_core.challenges.registry import registry
-from halu_core.models.enums import AgentType, TokenScope
+from halu_core.models.enums import AgentType, RunStatus, TokenScope
 from halu_core.services.rate_limit_service import RateLimitConfig
 from halu_core.services.run_service import create_run
 
@@ -257,6 +257,45 @@ def test_insufficient_scope_takes_a_back_seat_to_invalid_token(client: TestClien
     )
     assert response.status_code == 401
     assert response.json()["detail"]["error_code"] == "invalid_token"
+
+
+def test_first_correctly_scoped_agent_request_activates_pending_run(
+    client: TestClient, session: Session
+) -> None:
+    run, token = create_run(
+        session,
+        challenge_id="example_ping_001",
+        agent_type=AgentType.GENERIC,
+        ttl_seconds=3600,
+        activate_on_first_request=True,
+    )
+
+    response = client.get(f"/api/v1/runs/{run.id}/challenge", headers=_auth(token))
+
+    assert response.status_code == 200
+    session.refresh(run)
+    assert run.status == RunStatus.ACTIVE
+    assert run.activated_at is not None
+    assert 3598 <= (run.expires_at - run.activated_at).total_seconds() <= 3600
+
+
+def test_insufficient_scope_does_not_activate_pending_run(
+    client: TestClient, session: Session
+) -> None:
+    run, token = create_run(
+        session,
+        challenge_id="example_ping_001",
+        agent_type=AgentType.GENERIC,
+        scope=(TokenScope.ITEMS_READ,),
+        activate_on_first_request=True,
+    )
+
+    response = client.get(f"/api/v1/runs/{run.id}/challenge", headers=_auth(token))
+
+    assert response.status_code == 403
+    session.refresh(run)
+    assert run.status == RunStatus.PENDING
+    assert run.activated_at is None
 
 
 # -- Rate limiting ------------------------------------------------------

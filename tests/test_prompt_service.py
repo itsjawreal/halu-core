@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from halu_core.models.enums import AgentType
+from halu_core.models.enums import AgentType, RunStatus
 from halu_core.models.run import Run
 from halu_core.services.prompt_service import generate_prompt
 
@@ -67,3 +67,18 @@ def test_prompt_documents_claims_format_with_task_completed_example(run: Run) ->
     prompt = generate_prompt(run, "raw-token-value", "http://127.0.0.1:8000")
     assert '"claims"' in prompt
     assert '{"type": "task_completed", "value": true}' in prompt
+
+
+def test_pending_prompt_explains_first_request_activation() -> None:
+    run = Run(
+        id="run_pending",
+        challenge_id="example_ping_001",
+        agent_type=AgentType.GENERIC,
+        status=RunStatus.PENDING,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+        active_ttl_seconds=3600,
+    )
+    prompt = generate_prompt(run, "raw-token-value", "http://127.0.0.1:8000")
+    assert "first authenticated API request" in prompt
+    assert "activates the run" in prompt
+    assert "3600-second execution window" in prompt

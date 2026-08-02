@@ -23,6 +23,12 @@ class Run(SQLModel, table=True):
     status: RunStatus = RunStatus.PENDING
     created_at: datetime = Field(default_factory=utc_now)
     expires_at: datetime
+    # Delayed-activation runs use ``expires_at`` as their handoff deadline
+    # while pending. The first valid, correctly-scoped Agent API request
+    # atomically sets ``activated_at`` and replaces ``expires_at`` with the
+    # execution deadline derived from ``active_ttl_seconds``.
+    activated_at: datetime | None = None
+    active_ttl_seconds: int | None = None
     completed_at: datetime | None = None
     # Benchmark manifest snapshot (Phase 7.5), taken at creation time so
     # this run stays reproducible even if the challenge is later
