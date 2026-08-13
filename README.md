@@ -35,7 +35,7 @@ yet.
 ## Local installation
 
 ```bash
-git clone https://github.com/halu-checker/halu-core.git
+git clone https://github.com/itsjawreal/halu-core.git
 cd halu-core
 python -m venv .venv
 source .venv/bin/activate
