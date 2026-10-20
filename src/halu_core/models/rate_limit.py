@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import UniqueConstraint
+from sqlalchemy import DateTime, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -22,5 +22,7 @@ class RateLimitCounter(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     run_id: str = Field(foreign_key="run.id", index=True)
     bucket: str = Field(index=True)
-    window_start: datetime = Field(index=True)
+    # Timestamps are naive UTC throughout halu-core; avoid SQLModel's
+    # timezone-aware binder for the fixed-window key.
+    window_start: datetime = Field(index=True, sa_type=DateTime(timezone=False))
     count: int = 0

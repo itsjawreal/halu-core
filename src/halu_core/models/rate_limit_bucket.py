@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import UniqueConstraint
+from sqlalchemy import DateTime, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -24,5 +24,8 @@ class RateLimitBucket(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     key: str = Field(index=True)
     bucket: str = Field(index=True)
-    window_start: datetime = Field(index=True)
+    # The core deliberately uses naive UTC timestamps (see ``timeutils``).
+    # Specify the SQL type explicitly so SQLModel does not coerce the field
+    # into its timezone-aware ``UTCDateTime`` binder.
+    window_start: datetime = Field(index=True, sa_type=DateTime(timezone=False))
     count: int = 0
